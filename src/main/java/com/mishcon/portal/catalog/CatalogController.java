@@ -6,9 +6,14 @@ import com.mishcon.portal.common.OpaClient;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -16,12 +21,16 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/catalogues")
 public class CatalogController {
+    private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("MMM yy", Locale.ENGLISH);
+
     private final CatalogueRepository repo;
+    private final BillingRepository billing;
     private final OpaClient opa;
     private final EventPublisher events;
 
-    public CatalogController(CatalogueRepository repo, OpaClient opa, EventPublisher events) {
+    public CatalogController(CatalogueRepository repo, BillingRepository billing, OpaClient opa, EventPublisher events) {
         this.repo = repo;
+        this.billing = billing;
         this.opa = opa;
         this.events = events;
     }
@@ -51,6 +60,13 @@ public class CatalogController {
     public record CatalogueDetail(CatalogueSummary catalogue, List<CapabilityView> capabilities) {}
 
     public record ServiceDetails(CatalogueSummary catalogue, List<CapabilityView> servicesProvided, List<ToolView> toolsAndResources) {}
+
+    public record MonthCost(String month, int amount) {}
+
+    public record CapabilityCost(String capability, int amount) {}
+
+    public record BillingView(String costCentre, int monthlyBudget, String contact, List<MonthCost> lastSixMonths,
+                              List<CapabilityCost> thisMonthByCapability) {}
 
     // ---- inputs ----------------------------------------------------------------
 
@@ -98,20 +114,54 @@ public class CatalogController {
                 c.tools.stream().map(ToolView::of).toList());
     }
 
+    /** Billing & Cost. OPA decides who may see it (data.platform.billing roles and super admins). */
+    @GetMapping("/{id}/billing")
+    @Transactional(readOnly = true)
+    public BillingView billing(@PathVariable String id, @RequestHeader("X-User") String user) {
+        Catalogue c = find(id);
+        requireView(user, id);
+        if (!opa.decide(Map.of("action", "view_billing", "user", user)).allow()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "BILLING_RESTRICTED",
+                    "Billing & Cost is shown to approvers and super admins");
+        }
+        Billing b = billing.findById(id).orElseThrow(() -> ApiException.notFound("Billing for " + c.name));
+        YearMonth now = YearMonth.now();
+        int n = b.lastSixMonths.size();
+        List<MonthCost> months = IntStream.range(0, n)
+                .mapToObj(i -> new MonthCost(now.minusMonths(n - 1 - i).format(MONTH), b.lastSixMonths.get(i))).toList();
+        List<CapabilityCost> split = b.thisMonthByCapability.stream()
+                .map(l -> new CapabilityCost(l.capability, l.amount)).toList();
+        return new BillingView(b.costCentre, b.monthlyBudget, c.creator, months, split);
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
+    @SuppressWarnings("unchecked")
     public CatalogueSummary create(@Valid @RequestBody CreateCatalogue in, @RequestHeader("X-User") String user) {
         opa.require(Map.of("action", "request", "user", user, "backup_owner", in.l1()));
+        if (in.l1().equals(in.l2())) {
+            throw ApiException.badRequest("SAME_APPROVER", "L1 and L2 must be different people");
+        }
         String id = in.name().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "") + "_catalogue";
         if (repo.existsById(id)) {
             throw ApiException.conflict("CATALOGUE_EXISTS", "A catalogue with this name already exists");
         }
-        // A new catalogue is visible to its creator, approvers and super admins only.
-        // Widen it with an OPA configuration request.
+        // A new catalogue is visible to the creator's team (plus the creator, approvers and super
+        // admins). Widen it with an OPA configuration request.
+        Map<String, Object> profile = opa.query("portal/profile/profile", Map.of("user", user));
+        List<String> teams = (List<String>) profile.getOrDefault("teams", List.of());
+        List<String> teamIds = (List<String>) profile.getOrDefault("team_ids", List.of());
         Catalogue c = repo.save(new Catalogue(id, in.name(), in.department(), in.businessUnit(), user,
-                in.l1(), in.l2(), in.description(), List.of()));
-        opa.putData("catalogs/" + id, Map.of("creator", user, "visible_to", List.of()));
+                in.l1(), in.l2(), in.description(), teams));
+        Map<String, Object> entry = new HashMap<>();
+        entry.put("creator", user);
+        entry.put("visible_to", new ArrayList<>(teams));
+        entry.put("approvers", List.of(in.l1(), in.l2()));
+        if (!teamIds.isEmpty()) {
+            entry.put("team", teamIds.get(0));
+        }
+        opa.putData("catalogs/" + id, entry);
         events.audit(user, "catalogue.created", null, "Created catalogue " + c.name);
         return CatalogueSummary.of(c);
     }
@@ -146,7 +196,7 @@ public class CatalogController {
         return c.tools.stream().map(ToolView::of).toList();
     }
 
-    /** Internal: used by the request service to read approvers and capability details. */
+    /** Internal: used by the request service (through the BFF) to read approvers and capability details. */
     @GetMapping("/internal/{id}")
     @Transactional(readOnly = true)
     public CatalogueDetail internal(@PathVariable String id) {
