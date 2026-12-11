@@ -30,7 +30,7 @@ class SeedData implements CommandLineRunner {
         Catalogue app = new Catalogue("app_engg_catalogue", "Product", "Technology", "Engineering", "sol_engg_lead",
                 "manpreet", "amit",
                 "From repo to release. Everything your application needs. Each card is a capability. Pick what you want to do under it to raise a request.",
-                List.of("App Engg"));
+                List.of("Product"));
         add(app, "Grant repository access", "Medium", "Work with code in a GitHub repository.",
                 "Read access", "Write access", "Admin access", "Reviewer access");
         add(app, "Run GitHub workflow", "Low", "Trigger build and release workflows.",
@@ -47,7 +47,7 @@ class SeedData implements CommandLineRunner {
         Catalogue cloud = new Catalogue("cloud_catalogue", "Cloud & Infrastructure", "Infrastructure", "Platform",
                 "amit", "manpreet", "amit",
                 "Provision environments and keep your infrastructure running smoothly. Each card is a capability. Pick what you want to do under it to raise a request.",
-                List.of("App Engg", "Sol Engg"));
+                List.of("Product", "Sol Engg"));
         add(cloud, "Provision an environment", "High", "New dev, test or prod environment.",
                 "Create a dev environment", "Create a test environment", "Create a prod environment",
                 "Resize or extend an environment", "Decommission an environment");
