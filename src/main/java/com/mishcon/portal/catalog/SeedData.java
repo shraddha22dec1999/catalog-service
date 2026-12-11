@@ -28,7 +28,7 @@ class SeedData implements CommandLineRunner {
             return;
         }
         Catalogue app = new Catalogue("app_engg_catalogue", "Product", "Technology", "Engineering", "sol_engg_lead",
-                "sol_engg_lead", "manpreet",
+                "manpreet", "amit",
                 "From repo to release. Everything your application needs. Each card is a capability. Pick what you want to do under it to raise a request.",
                 List.of("App Engg"));
         add(app, "Grant repository access", "Medium", "Work with code in a GitHub repository.",
