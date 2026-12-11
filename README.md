@@ -3,7 +3,7 @@
 Catalogues, capability cards and options, and Service details (services provided, tools and resources). Part of the self service portal. Runs on port 8081.
 
 The UI never calls this service directly: every call comes through the BFF
-(`self-service-portal`). The request service reads `/api/v1/catalogues/internal/{id}` through the BFF. It writes audit entries through the BFF.
+(`self-service-portal`). The request service reads `/api/v1/catalogues/internal/{id}` through the BFF. It publishes audit entries to Kafka (`portal.audit`; `KAFKA_BOOTSTRAP_SERVERS`, default `localhost:9092`).
 
 ## Build and run
 
