@@ -65,8 +65,12 @@ class SeedData implements CommandLineRunner {
                 "amit", "manpreet", "amit",
                 "Joiners, leavers and directory groups. Each card is a capability. Pick what you want to do under it to raise a request.",
                 List.of("All teams"));
-        add(iam, "Onboard a joiner", "Medium", "Accounts and baseline access for a new hire.",
-                "Create accounts and mailbox", "Assign baseline groups", "Set up MFA for the new hire");
+        add(iam, "Onboard a joiner", "Medium",
+                "A new person joins their team in the portal on their start date, with accounts, mailbox, baseline groups and MFA.",
+                "Onboard a new employee");
+        add(iam, "Offboard a leaver", "High",
+                "On their last working day: all access revoked, open requests cancelled, removed from the portal.",
+                "Offboard an employee");
         add(iam, "Create an AD group", "Medium", "New directory group.",
                 "Create a security group", "Create a distribution list", "Change group owner");
         add(iam, "Add member to AD group", "Low", "Add or remove group members.",
@@ -96,7 +100,7 @@ class SeedData implements CommandLineRunner {
                         cost("Provision an environment", 18200), cost("Create a resource group", 6400),
                         cost("Manage cloud access", 3800), cost("Request a cloud role", 10000))),
                 new Billing(iam.id, "CC-6001", 5000, List.of(2900, 3100, 3000, 3400, 3600, 3700), List.of(
-                        cost("Onboard a joiner", 1400), cost("Create an AD group", 800),
+                        cost("Onboard a joiner", 1400), cost("Offboard a leaver", 600), cost("Create an AD group", 800),
                         cost("Add member to AD group", 700), cost("Jira or Confluence access", 800))),
                 new Billing(gov.id, "CC-9001", 3000, List.of(1100, 1200, 1300, 1250, 1400, 1500), List.of(
                         cost(OPA_CAPABILITY, 1500)))));
