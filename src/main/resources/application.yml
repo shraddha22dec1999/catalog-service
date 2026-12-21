@@ -4,9 +4,9 @@ spring:
   application:
     name: catalog-service
   datasource:
-    url: jdbc:h2:mem:catalog;DB_CLOSE_DELAY=-1
-    username: sa
-    password: ""
+    url: jdbc:postgresql://${DB_HOST:localhost}:5432/catalog
+    username: ${DB_USER:portal}
+    password: ${DB_PASSWORD:portal}
   jpa:
     hibernate:
       ddl-auto: update
@@ -30,6 +30,8 @@ portal:
   internal-token: ${INTERNAL_TOKEN:local-dev-internal-token}
   opa:
     url: ${OPA_URL:http://localhost:8181}
+  demo-data:
+    enabled: ${DEMO_DATA_ENABLED:false}
 management:
   endpoints:
     web:
@@ -59,12 +61,3 @@ springdoc:
     enabled: ${SWAGGER_ENABLED:true}
   # The BFF blocks /internal paths from outside, so they are not documented.
   paths-to-exclude: /internal/**, /api/v1/*/internal/**
----
-spring:
-  config:
-    activate:
-      on-profile: docker
-  datasource:
-    url: jdbc:postgresql://${DB_HOST:postgres}:5432/catalog
-    username: ${DB_USER:portal}
-    password: ${DB_PASSWORD:portal}

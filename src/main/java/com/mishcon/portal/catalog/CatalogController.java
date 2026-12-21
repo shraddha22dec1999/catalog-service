@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -57,9 +58,20 @@ public class CatalogController {
         }
     }
 
-    public record CatalogueDetail(CatalogueSummary catalogue, List<CapabilityView> capabilities) {}
+    public record IntegrationLinks(String cmdbCiId, String cmdbUrl, String freshserviceServiceItemId,
+                                   String freshserviceUrl, String academyCourseId, String academyUrl,
+                                   String knowledgeBaseUrl) {
+        static IntegrationLinks of(Catalogue c) {
+            return new IntegrationLinks(c.cmdbCiId, c.cmdbUrl, c.freshserviceServiceItemId, c.freshserviceUrl,
+                    c.academyCourseId, c.academyUrl, c.knowledgeBaseUrl);
+        }
+    }
 
-    public record ServiceDetails(CatalogueSummary catalogue, List<CapabilityView> servicesProvided, List<ToolView> toolsAndResources) {}
+    public record CatalogueDetail(CatalogueSummary catalogue, List<CapabilityView> capabilities,
+                                  IntegrationLinks integrationLinks) {}
+
+    public record ServiceDetails(CatalogueSummary catalogue, List<CapabilityView> servicesProvided,
+                                 List<ToolView> toolsAndResources, IntegrationLinks integrationLinks) {}
 
     public record MonthCost(String month, int amount) {}
 
@@ -71,13 +83,23 @@ public class CatalogController {
     // ---- inputs ----------------------------------------------------------------
 
     public record CreateCatalogue(@NotBlank String name, @NotBlank String department, @NotBlank String businessUnit,
-                                  @NotBlank String l1, @NotBlank String l2, @NotBlank String description) {}
+                                  @NotBlank String teamId, @NotBlank String l1, @NotBlank String l2,
+                                  @NotBlank String description) {}
 
     public record CreateCapability(@NotBlank String name, @NotBlank String risk, @NotBlank String description,
                                    @NotEmpty List<@NotBlank String> options) {}
 
     public record ToolInput(@NotBlank String name, @NotBlank String tool, @NotBlank String category,
                             @NotBlank String url, String description) {}
+
+    public record UpdateIntegrationLinks(
+            @jakarta.validation.constraints.Size(max = 128) String cmdbCiId,
+            @jakarta.validation.constraints.Size(max = 500) String cmdbUrl,
+            @jakarta.validation.constraints.Size(max = 128) String freshserviceServiceItemId,
+            @jakarta.validation.constraints.Size(max = 500) String freshserviceUrl,
+            @jakarta.validation.constraints.Size(max = 128) String academyCourseId,
+            @jakarta.validation.constraints.Size(max = 500) String academyUrl,
+            @jakarta.validation.constraints.Size(max = 500) String knowledgeBaseUrl) {}
 
     // ---- endpoints -------------------------------------------------------------
 
@@ -92,7 +114,8 @@ public class CatalogController {
     public CatalogueDetail get(@PathVariable String id, @RequestHeader("X-User") String user) {
         Catalogue c = find(id);
         requireView(user, id);
-        return new CatalogueDetail(CatalogueSummary.of(c), c.capabilities.stream().map(CapabilityView::of).toList());
+        return new CatalogueDetail(CatalogueSummary.of(c), c.capabilities.stream().map(CapabilityView::of).toList(),
+                IntegrationLinks.of(c));
     }
 
     @GetMapping("/{id}/capabilities/{capId}")
@@ -111,7 +134,7 @@ public class CatalogController {
         requireView(user, id);
         return new ServiceDetails(CatalogueSummary.of(c),
                 c.capabilities.stream().map(CapabilityView::of).toList(),
-                c.tools.stream().map(ToolView::of).toList());
+                c.tools.stream().map(ToolView::of).toList(), IntegrationLinks.of(c));
     }
 
     /** Billing & Cost. OPA decides who may see it (data.platform.billing roles and super admins). */
@@ -137,9 +160,8 @@ public class CatalogController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
-    @SuppressWarnings("unchecked")
     public CatalogueSummary create(@Valid @RequestBody CreateCatalogue in, @RequestHeader("X-User") String user) {
-        opa.require(Map.of("action", "request", "user", user, "backup_owner", in.l1()));
+        opa.require(Map.of("action", "create_catalogue", "user", user, "team_id", in.teamId()));
         if (in.l1().equals(in.l2())) {
             throw ApiException.badRequest("SAME_APPROVER", "L1 and L2 must be different people");
         }
@@ -150,17 +172,27 @@ public class CatalogController {
         // A new catalogue is visible to the creator's team (plus the creator, approvers and super
         // admins). Widen it with an OPA configuration request.
         Map<String, Object> profile = opa.query("portal/profile/profile", Map.of("user", user));
-        List<String> teams = (List<String>) profile.getOrDefault("teams", List.of());
-        List<String> teamIds = (List<String>) profile.getOrDefault("team_ids", List.of());
+        String teamName = null;
+        Object availableTeams = profile.get("catalogue_teams");
+        if (availableTeams instanceof List<?> teams) {
+            for (Object candidate : teams) {
+                if (candidate instanceof Map<?, ?> team && in.teamId().equals(team.get("id"))
+                        && team.get("name") instanceof String name) {
+                    teamName = name;
+                    break;
+                }
+            }
+        }
+        if (teamName == null) {
+            throw ApiException.forbidden("You cannot create a catalogue for this team");
+        }
         Catalogue c = repo.save(new Catalogue(id, in.name(), in.department(), in.businessUnit(), user,
-                in.l1(), in.l2(), in.description(), teams));
+                in.l1(), in.l2(), in.description(), List.of(teamName)));
         Map<String, Object> entry = new HashMap<>();
         entry.put("creator", user);
-        entry.put("visible_to", new ArrayList<>(teams));
+        entry.put("visible_to", List.of(teamName));
         entry.put("approvers", List.of(in.l1(), in.l2()));
-        if (!teamIds.isEmpty()) {
-            entry.put("team", teamIds.get(0));
-        }
+        entry.put("team", in.teamId());
         opa.putData("catalogs/" + id, entry);
         events.audit(user, "catalogue.created", null, "Created catalogue " + c.name);
         return CatalogueSummary.of(c);
@@ -189,11 +221,32 @@ public class CatalogController {
                                        @RequestHeader("X-User") String user) {
         Catalogue c = find(id);
         opa.require(Map.of("action", "add_access", "user", user, "catalog", id));
+        List<ToolEntry> replacement = in.stream()
+                .map(t -> new ToolEntry(c, t.name(), t.tool(), t.category(), checkedUrl(t.url(), "Resource URL"), t.description()))
+                .toList();
         c.tools.clear();
-        in.forEach(t -> c.tools.add(new ToolEntry(c, t.name(), t.tool(), t.category(), t.url(), t.description())));
+        c.tools.addAll(replacement);
         repo.saveAndFlush(c);
         events.audit(user, "tools.updated", null, "Updated tools and resources of " + c.name);
         return c.tools.stream().map(ToolView::of).toList();
+    }
+
+    @PutMapping("/{id}/integrations")
+    @Transactional
+    public IntegrationLinks updateIntegrations(@PathVariable String id, @Valid @RequestBody UpdateIntegrationLinks in,
+                                               @RequestHeader("X-User") String user) {
+        Catalogue c = find(id);
+        opa.require(Map.of("action", "add_access", "user", user, "catalog", id));
+        c.cmdbCiId = optionalText(in.cmdbCiId());
+        c.cmdbUrl = checkedUrl(in.cmdbUrl(), "CMDB URL");
+        c.freshserviceServiceItemId = optionalText(in.freshserviceServiceItemId());
+        c.freshserviceUrl = checkedUrl(in.freshserviceUrl(), "Freshservice URL");
+        c.academyCourseId = optionalText(in.academyCourseId());
+        c.academyUrl = checkedUrl(in.academyUrl(), "Academy URL");
+        c.knowledgeBaseUrl = checkedUrl(in.knowledgeBaseUrl(), "Knowledge base URL");
+        repo.saveAndFlush(c);
+        events.audit(user, "catalogue.integrations.updated", null, "Updated integration links for " + c.name);
+        return IntegrationLinks.of(c);
     }
 
     /** Internal: used by the request service (through the BFF) to read approvers and capability details. */
@@ -201,7 +254,8 @@ public class CatalogController {
     @Transactional(readOnly = true)
     public CatalogueDetail internal(@PathVariable String id) {
         Catalogue c = find(id);
-        return new CatalogueDetail(CatalogueSummary.of(c), c.capabilities.stream().map(CapabilityView::of).toList());
+        return new CatalogueDetail(CatalogueSummary.of(c), c.capabilities.stream().map(CapabilityView::of).toList(),
+                IntegrationLinks.of(c));
     }
 
     // ---- helpers ---------------------------------------------------------------
@@ -217,6 +271,25 @@ public class CatalogController {
     private void requireView(String user, String id) {
         if (!canView(user, id)) {
             throw ApiException.forbidden("You cannot see this catalogue");
+        }
+    }
+
+    private static String optionalText(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    static String checkedUrl(String value, String label) {
+        String normalized = optionalText(value);
+        if (normalized == null) return null;
+        try {
+            URI uri = URI.create(normalized);
+            if (!uri.isAbsolute() || uri.getHost() == null || uri.getUserInfo() != null
+                    || !List.of("http", "https").contains(uri.getScheme().toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException();
+            }
+            return uri.toASCIIString();
+        } catch (IllegalArgumentException e) {
+            throw ApiException.badRequest("BAD_INTEGRATION_URL", label + " must be an absolute http(s) URL without embedded credentials");
         }
     }
 }
