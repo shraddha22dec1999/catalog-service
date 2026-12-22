@@ -1,9 +1,11 @@
 # catalog-service
 
-Catalogues, capability cards and options, and Service details (services provided, tools and resources). Part of the self service portal. Runs on port 8081.
+Catalogues, capability cards and options, Service details, and service integration references. Part of the self service portal. Runs on port 8081.
 
 The UI never calls this service directly: every call comes through the BFF
 (`self-service-portal`). The request service reads `/api/v1/catalogues/internal/{id}` through the BFF. It publishes audit entries to Kafka (`portal.audit`; `KAFKA_BOOTSTRAP_SERVERS`, default `localhost:9092`).
+
+Catalogue owners and super admins can maintain CMDB CI IDs/links, Freshservice service-item IDs/links, Academy course links, and knowledge-base URLs through `PUT /api/v1/catalogues/{id}/integrations`. These are reference mappings only: they do not call Freshservice, synchronize CMDB data, or retrieve Academy completion. URLs must be absolute HTTP(S) links without embedded credentials. Request creation snapshots the CMDB and Freshservice service-item references for approval/provisioning context.
 
 ## Build and run
 
