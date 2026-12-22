@@ -17,6 +17,20 @@ public class Catalogue {
     String l2;
     @Column(length = 1000)
     String description;
+    @Column(length = 128)
+    String cmdbCiId;
+    @Column(length = 500)
+    String cmdbUrl;
+    @Column(length = 128)
+    String freshserviceServiceItemId;
+    @Column(length = 500)
+    String freshserviceUrl;
+    @Column(length = 128)
+    String academyCourseId;
+    @Column(length = 500)
+    String academyUrl;
+    @Column(length = 500)
+    String knowledgeBaseUrl;
 
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "catalogue_visible_to", joinColumns = @JoinColumn(name = "catalogue_id"))
