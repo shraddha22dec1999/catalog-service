@@ -24,13 +24,16 @@ class SeedDataTest {
     }
 
     @Test
-    void seedsFiveCataloguesAndTheirBillingData() {
+    void seedsEveryCatalogueAndItsBillingData() {
         List<Object> catalogues = new ArrayList<>();
         List<Object> bills = new ArrayList<>();
 
         new SeedData(fake(CatalogueRepository.class, catalogues), fake(BillingRepository.class, bills)).run();
 
-        assertEquals(5, catalogues.size());
+        assertEquals(8, catalogues.size());
+        assertTrue(catalogues.stream().map(Catalogue.class::cast).anyMatch(c ->
+                c.id.equals(SeedData.WORKPLACE) && c.capabilities.stream().anyMatch(a ->
+                        a.name.equals("Laptop") && a.options.contains("MacBook"))));
         assertFalse(((Catalogue) catalogues.get(0)).capabilities.isEmpty());
         assertEquals("manpreet", ((Catalogue) catalogues.get(0)).creator);
         assertTrue(catalogues.stream().map(Catalogue.class::cast).anyMatch(c ->
@@ -42,7 +45,7 @@ class SeedDataTest {
         Catalogue iam = catalogues.stream().map(Catalogue.class::cast)
                 .filter(c -> c.id.equals("iam_catalogue")).findFirst().orElseThrow();
         assertTrue(iam.capabilities.stream().noneMatch(a -> a.name.equals("Onboard a joiner")));
-        assertEquals(5, bills.size());
+        assertEquals(8, bills.size());
         bills.forEach(b -> assertEquals(6, ((Billing) b).lastSixMonths.size()));
     }
 
@@ -55,6 +58,7 @@ class SeedDataTest {
                 getClass().getClassLoader(), new Class<?>[]{CatalogueRepository.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "count" -> 1L;
+                    case "existsById" -> true;
                     case "findById" -> Optional.of(existing);
                     case "save" -> {
                         saved.add(args[0]);
@@ -86,6 +90,7 @@ class SeedDataTest {
                 getClass().getClassLoader(), new Class<?>[]{CatalogueRepository.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "count" -> 1L;
+                    case "existsById" -> true;
                     case "findById" -> Optional.empty();
                     case "save" -> {
                         catalogues.add(args[0]);
@@ -126,6 +131,7 @@ class SeedDataTest {
                 getClass().getClassLoader(), new Class<?>[]{CatalogueRepository.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "count" -> 1L;
+                    case "existsById" -> true;
                     case "findById" -> args[0].equals("iam_catalogue") ? Optional.of(iam)
                             : Optional.of(new Catalogue(SeedData.PEOPLE_LIFECYCLE, "People Lifecycle",
                                     "People", "Human Resources", "hr", "manpreet", "amit", "Existing",
@@ -147,5 +153,40 @@ class SeedDataTest {
 
         assertTrue(iam.capabilities.stream().noneMatch(a -> a.name.equals("Onboard a joiner")));
         assertTrue(bill.thisMonthByCapability.stream().noneMatch(c -> c.capability.equals("Onboard a joiner")));
+    }
+
+    @Test
+    void addsTheVerticalCataloguesToAnExistingDatabase() {
+        List<Object> catalogues = new ArrayList<>();
+        List<Object> bills = new ArrayList<>();
+        CatalogueRepository repo = (CatalogueRepository) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{CatalogueRepository.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "count" -> 1L;
+                    case "existsById" -> !args[0].equals(SeedData.FINANCE);
+                    case "findById" -> Optional.empty();
+                    case "saveAll" -> {
+                        catalogues.addAll((List<?>) args[0]);
+                        yield args[0];
+                    }
+                    case "save" -> args[0];
+                    default -> null;
+                });
+        BillingRepository billing = (BillingRepository) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{BillingRepository.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "findById" -> Optional.of(new Billing(SeedData.PEOPLE_LIFECYCLE, "CC-7001", 6000,
+                            List.of(1, 2, 3, 4, 5, 6), List.of()));
+                    case "saveAll" -> {
+                        bills.addAll((List<?>) args[0]);
+                        yield args[0];
+                    }
+                    default -> args == null ? null : args[0];
+                });
+
+        new SeedData(repo, billing).run();
+
+        assertEquals(List.of(SeedData.FINANCE), catalogues.stream().map(c -> ((Catalogue) c).id).toList());
+        assertEquals(1, bills.size());
     }
 }

@@ -13,6 +13,9 @@ class SeedData implements CommandLineRunner {
     static final String PEOPLE_LIFECYCLE = "people_lifecycle_catalogue";
     static final String JOINER_CAPABILITY = "Joiner journey";
     static final String LEAVER_CAPABILITY = "Leaver journey";
+    static final String WORKPLACE = "workplace_catalogue";
+    static final String FINANCE = "finance_catalogue";
+    static final String INFRA = "infra_catalogue";
 
     private final CatalogueRepository repo;
     private final BillingRepository billing;
@@ -26,9 +29,65 @@ class SeedData implements CommandLineRunner {
     public void run(String... args) {
         if (repo.count() > 0) {
             ensurePeopleLifecycleCatalogue();
+            ensureVerticalCatalogues();
             return;
         }
         seedInitialCatalogues();
+    }
+
+    /** Catalogues added after the first release: created on an existing database when missing. */
+    private void ensureVerticalCatalogues() {
+        List<Catalogue> missing = verticalCatalogues().stream().filter(c -> !repo.existsById(c.id)).toList();
+        repo.saveAll(missing);
+        billing.saveAll(missing.stream().map(SeedData::verticalBilling).toList());
+    }
+
+    /** Workplace, Finance and Infrastructure: what the joiner plans in OPA draw on. */
+    static List<Catalogue> verticalCatalogues() {
+        Catalogue workplace = new Catalogue(WORKPLACE, "Workplace & Devices", "Technology", "Workplace Technology",
+                "rahul", "rahul", "amit",
+                "Laptops, phones, building passes and Microsoft 365. Each card is a capability. Pick what you want to do under it to raise a request.",
+                List.of("All teams"));
+        add(workplace, "Laptop", "Low", "A laptop set up with the firm's standard build.", "Windows laptop", "MacBook");
+        add(workplace, "Mobile phone", "Low", "A company phone with email and Teams.", "iPhone", "Android phone");
+        add(workplace, "Building access pass", "Medium", "Entry to the office.", "Head office pass", "Visitor pass");
+        add(workplace, "Email and Microsoft 365", "Low", "Mailbox, Teams and OneDrive.",
+                "Mailbox and Teams", "Shared mailbox access");
+        tool(workplace, "IT service desk", "Freshservice", "Support", "https://freshservice.example.com/support", "Raise and track IT issues");
+        tool(workplace, "Device guide", "Confluence", "Documentation", "https://confluence.example.com/spaces/WPT", "Setting up your laptop and phone");
+
+        Catalogue finance = new Catalogue(FINANCE, "Finance Systems", "Finance", "Finance",
+                "neha", "neha", "vikram",
+                "Access to the firm's finance systems. Each card is a capability. Pick what you want to do under it to raise a request.",
+                List.of("Finance"));
+        add(finance, "SAP Finance access", "High", "Ledgers and reporting in SAP.", "Read only", "Journal entry", "Approver");
+        add(finance, "Expense system", "Low", "Submit and approve expenses.", "Submitter", "Approver");
+        add(finance, "Payments portal", "High", "Supplier and client payments.", "View payments", "Release payments");
+        tool(finance, "Finance procedures", "Confluence", "Documentation", "https://confluence.example.com/spaces/FIN", "Month-end and controls");
+        tool(finance, "Work board", "Jira", "Work tracking", "https://jira.example.com/boards/FIN", "Finance systems requests");
+
+        Catalogue infra = new Catalogue(INFRA, "Infrastructure & Network", "Technology", "Infrastructure",
+                "rahul", "rahul", "amit",
+                "Network, VPN and server access. Each card is a capability. Pick what you want to do under it to raise a request.",
+                List.of("Infrastructure", "Cloud", "Sol Engg", "Product"));
+        add(infra, "VPN access", "Medium", "Reach the internal network from outside the office.", "Standard VPN", "Privileged VPN");
+        add(infra, "Server access", "High", "Log in to on-premises servers.", "Read only", "Administrator (time-bound)");
+        add(infra, "Firewall change", "High", "Open or close a port.", "Open a port", "Close a port");
+        tool(infra, "Runbooks", "Confluence", "Operations", "https://confluence.example.com/spaces/INFRA", "Network and server runbooks");
+        tool(infra, "Work board", "Jira", "Work tracking", "https://jira.example.com/boards/INFRA", "Infrastructure changes");
+        return List.of(workplace, finance, infra);
+    }
+
+    private static Billing verticalBilling(Catalogue c) {
+        return switch (c.id) {
+            case WORKPLACE -> new Billing(c.id, "CC-3100", 25000, List.of(18200, 19100, 20400, 19800, 21600, 22300), List.of(
+                    cost("Laptop", 14500), cost("Mobile phone", 4200), cost("Building access pass", 600),
+                    cost("Email and Microsoft 365", 3000)));
+            case FINANCE -> new Billing(c.id, "CC-2200", 9000, List.of(6100, 6300, 6250, 6800, 7100, 7400), List.of(
+                    cost("SAP Finance access", 5200), cost("Expense system", 900), cost("Payments portal", 1300)));
+            default -> new Billing(c.id, "CC-5300", 15000, List.of(9800, 10200, 11100, 11900, 12400, 12900), List.of(
+                    cost("VPN access", 3100), cost("Server access", 6200), cost("Firewall change", 3600)));
+        };
     }
 
     private void seedInitialCatalogues() {
@@ -90,7 +149,11 @@ class SeedData implements CommandLineRunner {
         tool(gov, "Work board", "Jira", "Work tracking", "https://jira.example.com/boards/GOV", "Policy change requests");
 
         Catalogue lifecycle = peopleLifecycle();
-        repo.saveAll(List.of(app, cloud, iam, gov, lifecycle));
+        List<Catalogue> verticals = verticalCatalogues();
+        List<Catalogue> all = new java.util.ArrayList<>(List.of(app, cloud, iam, gov, lifecycle));
+        all.addAll(verticals);
+        repo.saveAll(all);
+        billing.saveAll(verticals.stream().map(SeedData::verticalBilling).toList());
         billing.saveAll(List.of(
                 new Billing(app.id, "CC-4410", 12000, List.of(8200, 8900, 9400, 9100, 10300, 10800), List.of(
                         cost("Grant repository access", 3900), cost("Run GitHub workflow", 4700),
