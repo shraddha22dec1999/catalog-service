@@ -57,7 +57,7 @@ class SeedDataTest {
                 getClass().getClassLoader(), new Class<?>[]{CatalogueRepository.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "count" -> 1L;
-                    case "findById" -> Optional.of(existing);
+                    case "findById" -> args[0].equals(SeedData.PEOPLE_LIFECYCLE) ? Optional.of(existing) : Optional.empty();
                     case "save" -> {
                         saved.add(args[0]);
                         yield args[0];
@@ -112,6 +112,29 @@ class SeedDataTest {
         assertEquals(SeedData.PEOPLE_LIFECYCLE, ((Catalogue) catalogues.get(0)).id);
         assertEquals(1, bills.size());
         assertEquals(SeedData.PEOPLE_LIFECYCLE, ((Billing) bills.get(0)).catalogueId);
+    }
+
+    @Test
+    void addsMissingProductCardsOnce() {
+        Catalogue product = new Catalogue("app_engg_catalogue", "Product", "Technology", "Engineering",
+                "manpreet", "manpreet", "amit", "Product", List.of("Product"));
+        CatalogueRepository repo = (CatalogueRepository) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{CatalogueRepository.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "count" -> 1L;
+                    case "findById" -> args[0].equals("app_engg_catalogue") ? Optional.of(product) : Optional.empty();
+                    case "save" -> args[0];
+                    default -> null;
+                });
+        SeedData seed = new SeedData(repo, (BillingRepository) java.lang.reflect.Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[]{BillingRepository.class},
+                (proxy, method, args) -> method.getName().equals("findById") ? Optional.empty() : null));
+
+        seed.run();
+        seed.run();
+
+        assertEquals(List.of("Request Confluence space access", "Create a Confluence space",
+                "Request Jira project access"), product.capabilities.stream().map(c -> c.name).toList());
     }
 
     @Test
