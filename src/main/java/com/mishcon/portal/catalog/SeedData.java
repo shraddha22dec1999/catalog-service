@@ -26,6 +26,7 @@ class SeedData implements CommandLineRunner {
     public void run(String... args) {
         if (repo.count() > 0) {
             ensurePeopleLifecycleCatalogue();
+            ensureProductCatalogue();
             return;
         }
         seedInitialCatalogues();
@@ -42,6 +43,7 @@ class SeedData implements CommandLineRunner {
                 "Run a build workflow", "Run a release workflow");
         add(app, "Create a Jira project", "Low", "Set up a project for your team.",
                 "Software project", "Service project", "Business project");
+        addProductCards(app);
         add(app, "Request an API key", "Medium", "Keys for internal APIs.",
                 "Create a key", "Rotate a key", "Revoke a key");
         tool(app, "Source code", "GitHub", "Code", "https://github.example.com/mishcon/product-services", "Source code, branches and release workflows");
@@ -138,6 +140,32 @@ class SeedData implements CommandLineRunner {
         }, () -> repo.save(peopleLifecycle()));
         if (billing.findById(PEOPLE_LIFECYCLE).isEmpty()) {
             billing.save(lifecycleBilling(peopleLifecycle()));
+        }
+    }
+
+    private void ensureProductCatalogue() {
+        repo.findById("app_engg_catalogue").ifPresent(catalogue -> {
+            addProductCards(catalogue);
+            repo.save(catalogue);
+        });
+    }
+
+    private static void addProductCards(Catalogue catalogue) {
+        ensureCapability(catalogue, "Request Confluence space access", "Medium",
+                "Request read or write membership in a Product Confluence space.",
+                "Read access", "Write access");
+        ensureCapability(catalogue, "Create a Confluence space", "Medium",
+                "Request a new Confluence space for a Product team or initiative.",
+                "Create a space");
+        ensureCapability(catalogue, "Request Jira project access", "Medium",
+                "Request read or write membership in a Product Jira project.",
+                "Read access", "Write access");
+    }
+
+    private static void ensureCapability(Catalogue catalogue, String name, String risk,
+                                         String description, String... options) {
+        if (catalogue.capabilities.stream().noneMatch(c -> c.name.equalsIgnoreCase(name))) {
+            add(catalogue, name, risk, description, options);
         }
     }
 
